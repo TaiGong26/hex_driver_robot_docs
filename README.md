@@ -29,18 +29,28 @@
 | Model | Arm DOF | Grip | Special Features |
 |-------|---------|------|-----------------|
 | **Archer Y6** | 6 | Optional (GP80 / none) | MIT / joint position / Cartesian pose commands |
+| **Archer X7h1** | 7 | Optional (GP80 / none) | Same command API as Archer Y6; joint arrays have length 7; drives `RtArmArcherX7h1` (robot type 29) via `HexRobotArcherX7h1` |
 | **Firefly Y6** | 6 | Optional (GP80 / none) | MIT / joint position / Cartesian pose commands |
 | **Firefly Y6 H2_40** | 6 | Optional (GP80 / none) | Same interface as Firefly Y6; drives `RtArmFireflyY6_H2_40` (robot type 39) via `HexRobotFireflyY6H2_40` |
 | **Hello Y6** | 6 | Joystick grip | RGB LED strip control, joystick input |
 
-The library runs each robot controller in a background thread, streams robot states via deque ring buffers, and exposes consistent readers (`get_arm_state`, `get_grip_state` on Archer/Firefly, or `get_grip_joy` on Hello Y6) plus model‑specific command writers: MIT impedance, joint position, and Cartesian pose commands on Archer and Firefly, and grip RGB LED control on Hello Y6. Each model also provides a callback variant for event‑driven state handling.
+Chassis models use the same lifecycle and state pattern:
+
+| Model | Motors | Motion commands |
+|-------|--------|-----------------|
+| **Trigger A3 LR1** | 3 | `set_chs_vel_cmd()`, `set_chs_per_motor_spd_cmd()` |
+| **Trigger A3 H1** | 3 | `set_chs_vel_cmd()`, `set_chs_mit_cmd()` |
+| **Maver X4 H1** | 8 | `set_chs_vel_cmd()`, `set_chs_mit_cmd()` |
+| **Maver L4 H1** | 8 | `set_chs_vel_cmd()`, `set_chs_mit_cmd()` |
+
+The library runs each robot controller in a background thread, streams robot states via deque ring buffers, and exposes consistent readers (`get_arm_state`, `get_grip_state` on Archer/Firefly, or `get_grip_joy` on Hello Y6) plus model‑specific command writers: MIT impedance, joint position, and Cartesian pose commands on Archer and Firefly, grip RGB LED control on Hello Y6, and body velocity or per-motor commands on chassis models. Each model also provides a callback variant for event‑driven state handling.
 
 ## What problem it solves
 
-- **Unified robot interface**: Use the same API pattern for different robot models (Hello Y6, Archer Y6, Firefly Y6).
+- **Unified robot interface**: Use the same API pattern for different robot models (Hello Y6, Archer Y6, Archer X7h1, Firefly Y6) and chassis models (Trigger A3, Maver).
 - **Background control**: Each robot controller runs in its own thread; the main thread only reads the latest state when needed.
 - **Low‑latency sharing**: States and commands are passed through deque ring buffers, avoiding serialization overhead.
-- **Real‑time control**: Archer and Firefly support MIT impedance, MIT with compensation, joint position, and Cartesian pose commands; Hello Y6 focuses on motor telemetry, joystick input, and LED control on the grip.
+- **Real‑time control**: Archer and Firefly support MIT impedance, MIT with compensation, joint position, and Cartesian pose commands; Hello Y6 focuses on motor telemetry, joystick input, and LED control on the grip; chassis models support body velocity commands plus model‑specific per‑motor speed or MIT commands.
 - **Callback support**: Every model offers a callback class for event‑driven programming alongside the polling‑based class.
 
 ## Target users
@@ -59,20 +69,42 @@ hex_driver_robot/
 │   ├── robot_archer_y6/
 │   │   ├── __init__.py
 │   │   └── robot.py             # Archer Y6 driver + callback + params
+│   ├── robot_archer_x7/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Archer X7h1 driver + callback + params (7-DOF)
 │   ├── robot_firefly_y6/
 │   │   ├── __init__.py
-│   │   └── robot.py             # Firefly Y6 driver + callback + params
-│   └── robot_hello_y6/
-│       ├── __init__.py
-│       └── robot.py             # Hello Y6 driver + callback + params
+│   │   └── robot.py             # Firefly Y6 / H2_40 driver + callback + params
+│   ├── robot_hello_y6/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Hello Y6 driver + callback + params
+│   ├── robot_chassis/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Shared chassis callback base + params
+│   ├── robot_triggerA3_lr1/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Trigger A3 LR1 driver + callback + params
+│   ├── robot_triggerA3_H1/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Trigger A3 H1 driver + callback + params
+│   ├── robot_maver/
+│   │   ├── __init__.py
+│   │   └── robot.py             # Maver X4 H1 / L4 H1 driver + callback + params
+│   ├── device/                  # Arm / Chassis / Hands / motor cache
+│   └── tcp_base/                # WebSocket + KCP transport, generated protobuf
 ├── example/
 │   ├── archer_y6_example.py
 │   ├── archer_y6_callback_example.py
+│   ├── archer_y6_perf_profile.py
+│   ├── archer_x7h1_example.py
 │   ├── firefly_y6_example.py
 │   ├── firefly_y6_callback_example.py
 │   ├── firefly_y6_h2_40_example.py
 │   ├── hello_y6_example.py
-│   └── hello_y6_callback_example.py
+│   ├── hello_y6_callback_example.py
+│   ├── trigger_a3_lr1_example.py
+│   ├── trigger_a3_h1_example.py
+│   └── maver_example.py
 └── docs/
     ├── api-arm.md               # Arm API reference (motion arms and Hello Y6)
     ├── api-chassis.md           # Chassis API reference
@@ -89,8 +121,10 @@ hex_driver_robot/
   - `hex_util_runtime` ≥ 0.0.0, < 0.1.0
   - `hex_util_robot` ≥ 0.0.0, < 0.1.0
   - `hex_util_urdf` ≥ 0.0.0, < 0.1.0
-  - `hex_util_msg` ≥ 0.0.0, < 0.1.0
-  - `hex_device` ≥ 1.4.0, < 1.5.0
+  - `hex_util_msg` ≥ 0.1.0, < 0.2.0
+  - `websockets` ≥ 12.0
+  - `protobuf` ≥ 5.0
+  - `kcp`
 
 ## Install from PyPI
 
@@ -126,7 +160,7 @@ See [Arm API](docs/api-arm.md) for arm driver classes, parameters and commands, 
 
 # 💡 Example
 
-See [**Example**](docs/example.md) for usage aligned with [`example/archer_y6_example.py`](example/archer_y6_example.py), [`example/firefly_y6_example.py`](example/firefly_y6_example.py), and [`example/hello_y6_example.py`](example/hello_y6_example.py).
+See [**Example**](docs/example.md) for usage aligned with [`example/archer_y6_example.py`](example/archer_y6_example.py), [`example/archer_x7h1_example.py`](example/archer_x7h1_example.py), [`example/firefly_y6_example.py`](example/firefly_y6_example.py), [`example/hello_y6_example.py`](example/hello_y6_example.py), [`example/trigger_a3_lr1_example.py`](example/trigger_a3_lr1_example.py), [`example/trigger_a3_h1_example.py`](example/trigger_a3_h1_example.py), and [`example/maver_example.py`](example/maver_example.py).
 
 # 📄 License
 

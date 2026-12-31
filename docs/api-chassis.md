@@ -15,6 +15,7 @@ a driver, which methods each chassis has, and what limits travel with each comma
   - [`set_chs_per_motor_spd_cmd()`](#set_chs_per_motor_spd_cmd)
   - [`set_chs_mit_cmd()`](#set_chs_mit_cmd)
   - [`clear_odom_bias()`](#clear_odom_bias)
+  - [System commands](#system-commands)
 - [7. State methods](#7-state-methods)
   - [`get_chassis_motor_status()`](#get_chassis_motor_status)
   - [`get_battery_info()`](#get_battery_info)
@@ -49,8 +50,8 @@ params = HexRobotTriggerA3Lr1Params(
 )
 robot = None
 try:
-    robot = HexRobotTriggerA3Lr1(params)
-    robot.start()                                   # opens the session, starts the control loop
+    robot = HexRobotTriggerA3Lr1(params)            # connects and waits for the first state
+    robot.start()                                   # starts the control loop
 
     rate = HexRate(params.ctrl_rate)
     while robot.is_working():
@@ -72,6 +73,11 @@ Three things are enough to get moving:
    always check before using a value.
 3. **Put `robot.stop()` in `finally`.** It ends the session and joins the control thread.
 
+**Connection happens in the constructor.** Building `HexRobot*(params)` opens the network
+session and waits for the first chassis motor state, up to `init_timeout` seconds. If the
+chassis does not come up, the constructor raises `ConnectionError` or `TimeoutError` before
+`start()` is ever called.
+
 ## 2. Parameters
 
 Every chassis parameter object extends `HexRobotBaseParams`:
@@ -89,9 +95,9 @@ Chassis parameters add:
 | Field | Default | Meaning |
 |---|---|---|
 | `motor_count` | `3` (Trigger A3) / `8` (Maver) | Number of chassis motors; fixed per class, do not override |
-| `robot_type` | model-specific | Which chassis model to connect to; fixed per class, do not override |
-| `init_timeout` | `10.0` | Seconds to wait for the first motor state before giving up |
-| `enable_kcp` | `False` | Use the reliable transport when the network needs it |
+| `robot_type` | model-specific | Which chassis model to connect to; fixed per class (1 Trigger A3 LR1, 3 Trigger A3 H1, 30 Maver X4 H1, 31 Maver L4 H1), do not override |
+| `init_timeout` | `10.0` | Seconds the constructor waits for the first motor state before giving up |
+| `enable_kcp` | `False` (`True` on Trigger A3 LR1) | Use the reliable transport when the network needs it |
 | `log_level` | `"INFO"` | Driver log level |
 
 | Class | Parameters class |
@@ -108,16 +114,17 @@ Each chassis ships three classes with the same name prefix:
 | Class | Role |
 |---|---|
 | `HexRobot<Model>` | Polling driver: `get_*()` methods read from internal ring buffers |
-| `HexRobot<Model>Callback` | Same driver, but state is pushed to callables you pass to the constructor |
+| `HexRobot<Model>Callback` | Same driver, but state is pushed to callables you pass as `{"chs_state": fn}` |
 | `HexRobot<Model>Params` | Parameter object described above |
 
 Lifecycle methods, available on all of them:
 
 | Method | Returns | Meaning |
 |---|---|---|
-| `start()` | `None` | Opens the session and starts the background control loop |
+| `HexRobot<Model>(params)` | instance | Connects and waits for the first motor state up to `init_timeout`; raises `ConnectionError` or `TimeoutError` on failure |
+| `start()` | `None` | Starts the background control loop |
 | `stop()` | `None` | Ends the session and joins the control loop; call it from `finally` |
-| `is_working()` | `bool` | `True` while the control loop runs — the natural `while` condition |
+| `is_working()` | `bool` | `True` while the control loop runs and the network worker is connected — the natural `while` condition |
 
 ## 4. All methods
 
@@ -136,6 +143,9 @@ Lifecycle methods, available on all of them:
 | `get_warning()` | State | ✅ | ✅ | ✅ | ✅ |
 | `get_status_summary()` | State | ✅ | ✅ | ✅ | ✅ |
 | `clear_odom_bias()` | System | ✅ | ✅ | ✅ | ✅ |
+| `reboot()` | System | ✅ | ✅ | ✅ | ✅ |
+| `enter_standby()` | System | ✅ | ✅ | ✅ | ✅ |
+| `try_exit_overtake()` | System | ✅ | ✅ | ✅ | ✅ |
 | `start()` / `stop()` / `is_working()` | Lifecycle | ✅ | ✅ | ✅ | ✅ |
 
 ## 5. Recommended control commands
@@ -226,14 +236,24 @@ robot.set_chs_mit_cmd({
 
 ### `clear_odom_bias()`
 
-`clear_odom_bias()` resets the odometry origin to the current position, so
-`get_vehicle_position()` restarts from that point. It is sent once and is not repeated.
+`clear_odom_bias()` resets the odometry origin to the current position on the client side
+(no message is sent), so `get_vehicle_position()` restarts from that point. It uses the
+latest odometry sample; if no odometry data has arrived yet, it raises `ValueError`.
 
 **Usage**
 
 ```python
-robot.clear_odom_bias()
+if robot.get_vehicle_position() is not None:
+    robot.clear_odom_bias()
 ```
+
+### System commands
+
+These methods send a one-shot request immediately; they are not latched and not repeated.
+
+- `reboot(mode="app")` — request a system reboot.
+- `enter_standby()` — release the session and return the robot to Standby mode.
+- `try_exit_overtake()` — attempt to clear a recoverable overtaken emergency stop.
 
 ## 7. State methods
 
@@ -374,6 +394,9 @@ dict: {
     "vehicle_speed": tuple[float, float, float],      # same as get_vehicle_speed()
     "vehicle_position": tuple[float, float, float],   # same as get_vehicle_position()
     "warning": int,                                  # current warning, None when none
+    "session_holder": int,                           # controller session holder ID
+    "my_session_id": int,                            # session ID assigned to this driver
+    "simple_control_mode": bool,                    # controller simple control mode, None before first data
     "motor_status": dict,                            # same as get_chassis_motor_status()
 }
 ```

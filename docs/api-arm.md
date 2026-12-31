@@ -19,6 +19,7 @@ driver, which methods each device has, and what limits travel with each command.
     - [`set_grip_pos_cmd()`](#set_grip_pos_cmd)
     - [`set_grip_force_cmd()`](#set_grip_force_cmd)
     - [`set_grip_mit_cmd()`](#set_grip_mit_cmd)
+    - [`try_exit_overtake()`](#try_exit_overtake)
   - [A.7 State methods](#a7-state-methods)
     - [`get_arm_state()`](#get_arm_state)
     - [`get_grip_state()`](#get_grip_state)
@@ -44,7 +45,7 @@ driver, which methods each device has, and what limits travel with each command.
 
 | Family | Classes | Motor commands | Read-only |
 |---|---|:--:|:--:|
-| Manipulators | `HexRobotArcherY6`, `HexRobotFireflyY6`, `HexRobotFireflyY6H2_40` | ✅ | — |
+| Manipulators | `HexRobotArcherY6`, `HexRobotArcherX7h1`, `HexRobotFireflyY6`, `HexRobotFireflyY6H2_40` | ✅ | — |
 | Hello Y6 | `HexRobotHelloY6` | — | ✅ |
 
 The two families are documented separately below because their interfaces differ: a manipulator
@@ -52,15 +53,15 @@ takes joint, pose and MIT commands plus an optional grip, while the Hello Y6 arm
 **no motor command at all** — it is driven by its joystick grip and only reports state. The
 parts also have different parameters.
 
-The three manipulator classes share one implementation: identical methods, identical
-command keys, identical state layout. Only the connected arm model (and therefore the safe
-range of motion) differs.
+The four manipulator classes share one implementation: identical methods, identical
+command keys, identical state layout. Only the connected arm model, the arm DOF (6 or 7),
+and therefore the safe range of motion differ.
 
 ---
 
 ## Part A: manipulators
 
-Applies to `HexRobotArcherY6`, `HexRobotFireflyY6`, `HexRobotFireflyY6H2_40`.
+Applies to `HexRobotArcherY6`, `HexRobotArcherX7h1`, `HexRobotFireflyY6`, `HexRobotFireflyY6H2_40`.
 
 ### A.1 Quick start
 
@@ -76,8 +77,8 @@ params = HexRobotArcherY6Params(
 )
 robot = None
 try:
-    robot = HexRobotArcherY6(params)
-    robot.start()                                   # opens the session, starts the control loop
+    robot = HexRobotArcherY6(params)                # connects and waits for the first state
+    robot.start()                                   # starts the control loop
     print(robot.get_dofs())                         # {'arm': 6, 'grip': 0}
 
     rate = HexRate(params.ctrl_rate)
@@ -91,6 +92,11 @@ finally:
     if robot is not None:
         robot.stop()                                # leaves the session, joins the thread
 ```
+
+**Connection happens in the constructor.** Building `HexRobot*(params)` opens the network
+session and waits for the first arm state (and grip state if a grip is configured), up to
+`init_timeout` seconds. If the robot does not come up, the constructor raises
+`ConnectionError` or `TimeoutError` before `start()` is ever called.
 
 Three things are enough to get moving:
 
@@ -118,17 +124,18 @@ Manipulator parameters add:
 |---|---|---|
 | `grip_type` | `"gp80"` | `"empty"` (no grip), `"gp80"`, `"gr100"` or `"gp100"`. `"empty"` sets the grip DOF to 0 and turns every grip command into a no-op |
 | `enable_kcp` | `True` | Use the reliable transport when the network needs it |
-| `init_timeout` | `30.0` | Seconds to wait for the first motor state before giving up |
+| `init_timeout` | `30.0` | Seconds the constructor waits for the first motor state before giving up |
 | `log_level` | `"INFO"` | Driver log level |
-| `robot_type` | model-specific | Present on the Firefly classes only; leave at its default unless you are told otherwise |
+| `robot_type` | model-specific | Arm model to connect to; fixed per class, leave at its default unless you are told otherwise |
 
 Which model each class connects to:
 
-| Class | Parameters class | Arm model |
-|---|---|---|
-| `HexRobotArcherY6` | `HexRobotArcherY6Params` | Archer Y6 H1 |
-| `HexRobotFireflyY6` | `HexRobotFireflyY6Params` | Firefly Y6 H1 |
-| `HexRobotFireflyY6H2_40` | `HexRobotFireflyY6H2_40Params` | Firefly Y6 H2_40 |
+| Class | Parameters class | Arm model | Robot type | Arm DOF |
+|---|---|---|---:|---:|
+| `HexRobotArcherY6` | `HexRobotArcherY6Params` | Archer Y6 H1 | 25 | 6 |
+| `HexRobotArcherX7h1` | `HexRobotArcherX7h1Params` | Archer X7h1 | 29 | 7 |
+| `HexRobotFireflyY6` | `HexRobotFireflyY6Params` | Firefly Y6 H1 | 27 | 6 |
+| `HexRobotFireflyY6H2_40` | `HexRobotFireflyY6H2_40Params` | Firefly Y6 H2_40 | 39 | 6 |
 
 ### A.3 Driver classes
 
@@ -144,31 +151,35 @@ Lifecycle methods, available on all of them:
 
 | Method | Returns | Meaning |
 |---|---|---|
-| `start()` | `None` | Opens the session and starts the background control loop |
+| `HexRobot<Model>(params)` | instance | Connects and waits for the first state up to `init_timeout`; raises `ConnectionError` or `TimeoutError` on failure |
+| `start()` | `None` | Starts the background control loop |
 | `stop()` | `None` | Ends the session and joins the control loop; call it from `finally` |
 | `is_working()` | `bool` | `True` while the control loop runs — the natural `while` condition |
 
 ### A.4 All methods
 
-✅ = the method exists on this device. Hello Y6 has none of these methods — see [Part B](#part-b-hello-y6-read-only-arm).
+✅ = the method exists on this device. Hello Y6 has none of the motor command methods
+(it only supports `get_arm_state()` and `get_dofs()` — see [Part B](#part-b-hello-y6-read-only-arm)).
+`try_exit_overtake()` is available on the polling drivers only.
 
-| Method | Kind | Archer Y6 | Firefly Y6 | Firefly Y6 H2_40 |
-|---|---|:--:|:--:|:--:|
-| `set_arm_pos_cmd()` | Command | ✅ | ✅ | ✅ |
-| `set_arm_pose_cmd()` | Command | ✅ | ✅ | ✅ |
-| `set_arm_mit_cmd()` | Command | ✅ | ✅ | ✅ |
-| `set_grip_pos_cmd()` | Command | ✅ | ✅ | ✅ |
-| `set_grip_force_cmd()` | Command | ✅ | ✅ | ✅ |
-| `set_grip_mit_cmd()` | Command | ✅ | ✅ | ✅ |
-| `get_arm_state()` | State | ✅ | ✅ | ✅ |
-| `get_grip_state()` | State | ✅ | ✅ | ✅ |
-| `get_arm_motor_status()` | State | ✅ | ✅ | ✅ |
-| `get_grip_motor_status()` | State | ✅ | ✅ | ✅ |
-| `get_grip_limits()` | State | ✅ | ✅ | ✅ |
-| `get_arm_robot_mode()` | State | ✅ | ✅ | ✅ |
-| `is_control_able()` | State | ✅ | ✅ | ✅ |
-| `get_dofs()` | State | ✅ | ✅ | ✅ |
-| `start()` / `stop()` / `is_working()` | Lifecycle | ✅ | ✅ | ✅ |
+| Method | Kind | Archer Y6 | Archer X7h1 | Firefly Y6 | Firefly Y6 H2_40 |
+|---|---|:--:|:--:|:--:|:--:|
+| `set_arm_pos_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `set_arm_pose_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `set_arm_mit_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `set_grip_pos_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `set_grip_force_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `set_grip_mit_cmd()` | Command | ✅ | ✅ | ✅ | ✅ |
+| `get_arm_state()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_grip_state()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_arm_motor_status()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_grip_motor_status()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_grip_limits()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_arm_robot_mode()` | State | ✅ | ✅ | ✅ | ✅ |
+| `is_control_able()` | State | ✅ | ✅ | ✅ | ✅ |
+| `get_dofs()` | State | ✅ | ✅ | ✅ | ✅ |
+| `try_exit_overtake()` | System | ✅ | ✅ | ✅ | ✅ |
+| `start()` / `stop()` / `is_working()` | Lifecycle | ✅ | ✅ | ✅ | ✅ |
 
 All six grip methods are no-ops when `grip_type="empty"`: the commands return without
 sending anything, and the grip state getters return `None`.
@@ -177,7 +188,7 @@ sending anything, and the grip state getters return `None`.
 
 | Method | Level | Reason |
 |---|---|---|
-| `set_arm_pos_cmd()` | Recommended | Carries a velocity limit and an acceleration limit, applied to all six joints |
+| `set_arm_pos_cmd()` | Recommended | Carries a velocity limit and an acceleration limit, applied to all arm joints |
 | `set_arm_pose_cmd()` | Recommended | Carries a velocity limit and an acceleration limit for the joint motion that follows |
 | `set_grip_pos_cmd()` | Recommended | Carries a speed limit and a torque ceiling, which acts as the squeeze limit |
 | `set_arm_mit_cmd()` | Not recommended | No velocity limit, no acceleration limit: your values reach the motors as they are |
@@ -189,7 +200,8 @@ The state methods are read-only and safe to call at any time.
 ### A.6 Command methods
 
 All commands take a single `dict`. Unlisted keys keep the default shown. `ts_ns`
-(default `ns_now()`) is the command timestamp and rarely needs setting.
+(default `ns_now()`) is the command timestamp and rarely needs setting. Every arm joint array
+has length `arm_dof`: 6 on Archer Y6 / Firefly Y6 / Firefly Y6 H2_40, 7 on Archer X7h1.
 
 #### `set_arm_pos_cmd()`
 
@@ -199,8 +211,8 @@ All commands take a single `dict`. Unlisted keys keep the default shown. `ts_ns`
 
 | Key | Type | Default | Unit | Meaning |
 |---|---|---|---|---|
-| `jnt_pos` | 6 floats | required | rad | Target joint positions |
-| `jnt_eff` | 6 floats | zeros | Nm | Feed-forward torque added on top of control |
+| `jnt_pos` | `arm_dof` floats | required | rad | Target joint positions |
+| `jnt_eff` | `arm_dof` floats | zeros | Nm | Feed-forward torque added on top of control |
 | `lim_vel` | float | `8.0` | rad/s | Velocity limit, applied to every joint |
 | `lim_acc` | float | `50.0` | rad/s² | Acceleration limit, applied to every joint |
 | `grav` | `HexDcBaseVector3` | `None` | m/s² | Gravity vector for compensation; omit for none |
@@ -224,7 +236,7 @@ robot.set_arm_pos_cmd({
 |---|---|---|---|---|
 | `pose_pos` | 3 floats | required | m | Target end-effector position `[x, y, z]` |
 | `pose_quat` | 4 floats | `[1, 0, 0, 0]` | — | Target orientation `[w, x, y, z]` |
-| `jnt_eff` | 6 floats | zeros | Nm | Feed-forward torque |
+| `jnt_eff` | `arm_dof` floats | zeros | Nm | Feed-forward torque |
 | `lim_vel` | float | `8.0` | rad/s | Velocity limit for the joint motion |
 | `lim_acc` | float | `50.0` | rad/s² | Acceleration limit for the joint motion |
 | `grav` | `HexDcBaseVector3` | `None` | m/s² | Gravity vector for compensation |
@@ -246,11 +258,11 @@ robot.set_arm_pose_cmd({"pose_pos": [0.3, 0.0, 0.3], "pose_quat": [1.0, 0.0, 0.0
 
 | Key | Type | Default | Unit | Meaning |
 |---|---|---|---|---|
-| `jnt_pos` | 6 floats | zeros | rad | Target joint positions |
-| `jnt_vel` | 6 floats | zeros | rad/s | Target joint velocities |
-| `mit_tau` | 6 floats | zeros | Nm | Feed-forward torque |
-| `mit_kp` | 6 floats | zeros | Nm/rad | Stiffness |
-| `mit_kd` | 6 floats | zeros | Nm/(rad/s) | Damping |
+| `jnt_pos` | `arm_dof` floats | zeros | rad | Target joint positions |
+| `jnt_vel` | `arm_dof` floats | zeros | rad/s | Target joint velocities |
+| `mit_tau` | `arm_dof` floats | zeros | Nm | Feed-forward torque |
+| `mit_kp` | `arm_dof` floats | zeros | Nm/rad | Stiffness |
+| `mit_kd` | `arm_dof` floats | zeros | Nm/(rad/s) | Damping |
 | `grav` | `HexDcBaseVector3` | `None` | m/s² | Gravity vector for compensation |
 | `ts_ns` | int | `ns_now()` | ns | Command timestamp |
 
@@ -314,11 +326,17 @@ robot.set_grip_force_cmd({"jnt_eff": [0.5], "lim_vel": 1.0})
 
 No motion limit of any kind.
 
+#### `try_exit_overtake()`
+
+`try_exit_overtake()` asks the controller to clear a recoverable overtaken emergency stop.
+Available on the polling drivers only. The request is sent immediately and is not latched.
+
 ### A.7 State methods
 
 `get_*(latest=True)` drains the buffer and returns the newest sample, discarding older ones;
 `get_*(latest=False)` returns the oldest buffered sample and leaves the rest. Both return
-`None` while no data has arrived.
+`None` while no data has arrived. Samples are dataclass objects read by attribute, not
+dictionaries.
 
 #### `get_arm_state()`
 
@@ -327,9 +345,13 @@ No motion limit of any kind.
 **Usage**
 
 ```python
+def _stamp_to_ns(stamp) -> int:
+    return int(stamp.secs * 1_000_000_000 + stamp.nsecs)
+
 state = robot.get_arm_state()
 if state is not None:
     print(state.arm_state.jnt.position)
+    delay_ms = (ns_now() - _stamp_to_ns(state.header.stamp)) * 1e-6
 ```
 
 **Return**
@@ -341,20 +363,21 @@ HexDcRoboArmStateStamped: {
     },
     "arm_state": {
         "jnt": {
-            "position": np.ndarray,                  # (6,) float64, rad
-            "velocity": np.ndarray,                  # (6,) float64, rad/s
-            "effort": np.ndarray,                    # (6,) float64, Nm
+            "position": np.ndarray,                  # (arm_dof,) float64, rad
+            "velocity": np.ndarray,                  # (arm_dof,) float64, rad/s
+            "effort": np.ndarray,                    # (arm_dof,) float64, Nm
         },
         "pose": {                                    # computed by the controller
-            "position": HexDcBaseVector3,            # {"x": float, "y": float, "z": float}, m
-            "orientation": HexDcBaseQuaternion,      # {"x": float, "y": float, "z": float, "w": float}
+            "position": HexDcBaseVector3,            # fields x, y, z (float), m
+            "orientation": HexDcBaseQuaternion,      # fields w, x, y, z (float)
         },
     },
 }
 ```
 
-When the controller reports no pose, `pose.position` is `[0, 0, 0]` and
-`pose.orientation` is `[1, 0, 0, 0]`.
+Read fields with attributes (`state.arm_state.pose.position.x`, ...). When the controller
+reports no pose, `pose.position` holds a zero `HexDcBaseVector3` (x=y=z=0) and
+`pose.orientation` holds the identity quaternion (w=1, x=y=z=0).
 
 #### `get_grip_state()`
 
@@ -402,11 +425,16 @@ if status is not None:
 
 ```python
 dict: {
+    "pos": np.ndarray,                               # (n,) float64, rad
+    "vel": np.ndarray,                               # (n,) float64, rad/s
+    "eff": np.ndarray,                               # (n,) float64, Nm
     "motor_temp": np.ndarray,                        # (n,) float64, °C, nan when not reported
     "driver_temp": np.ndarray,                       # (n,) float64, °C, nan when not reported
     "error": list[list[str]],                        # error names per motor, empty list = no error
 }
 ```
+
+`n` is `arm_dof` for `get_arm_motor_status()` and `1` for `get_grip_motor_status()`.
 
 #### `get_grip_limits()`
 
@@ -522,6 +550,10 @@ finally:
         robot.stop()
 ```
 
+As with the manipulators, the constructor waits for the first arm state (up to
+`init_timeout` seconds) and raises `ConnectionError` or `TimeoutError` if the robot does not
+come up. `start()` only starts the control loop.
+
 ### B.2 Parameters
 
 `HexRobotHelloY6Params` extends `HexRobotBaseParams` (`host`, `port`, `ctrl_rate`,
@@ -546,7 +578,8 @@ Lifecycle methods:
 
 | Method | Meaning |
 |---|---|
-| `start()` | Opens the session and starts the background control loop |
+| `HexRobotHelloY6(params)` | Connects and waits for the first arm state up to `init_timeout`; raises `ConnectionError` or `TimeoutError` on failure |
+| `start()` | Starts the background control loop |
 | `stop()` | Ends the session and joins the control loop; call it from `finally` |
 | `is_working()` | `True` while the control loop runs |
 
@@ -575,13 +608,14 @@ robot.set_rgb_cmd({"r": [0] * 6, "g": [255] * 6, "b": [0] * 6})
 
 `get_*(latest=True)` drains the buffer and returns the newest sample, discarding older ones;
 `get_*(latest=False)` returns the oldest buffered sample and leaves the rest. Both return
-`None` while no data has arrived.
+`None` while no data has arrived. Samples are dataclass objects read by attribute, not
+dictionaries.
 
 #### `get_arm_state()`
 
 `get_arm_state()` returns one arm-state sample, or `None` while no state has arrived. Same
 layout as the manipulators — see [A.7](#a7-state-methods); `pose` is reported by the
-controller.
+controller. Fields are read by attribute (`state.header.stamp`, `state.arm_state.jnt.position`).
 
 **Usage**
 
