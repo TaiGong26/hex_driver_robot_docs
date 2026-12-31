@@ -152,7 +152,7 @@ Lifecycle methods, available on all of them:
 |---|---|---|
 | `set_chs_vel_cmd()` | Recommended | One velocity command for the whole chassis; the wheel speeds are resolved by the controller |
 | `set_chs_per_motor_spd_cmd()` | Not recommended | Per-wheel speed targets; the command carries a current cap but no acceleration limit |
-| `set_chs_mit_cmd()` | Not recommended | Per-motor torque and damping; the command carries no motion limit, and its stiffness term has no effect (see [`set_chs_mit_cmd()`](#set_chs_mit_cmd)) |
+| `set_chs_mit_cmd()` | Not recommended | Per-motor torque and damping; the command carries no motion limit |
 
 The state methods are read-only and safe to call at any time.
 
@@ -212,14 +212,11 @@ exist: calling it raises `AttributeError`.
 | `jnt_pos` | list of `motor_count` floats | zeros | rad | Target motor position |
 | `jnt_vel` | list of `motor_count` floats | zeros | rad/s | Target motor velocity |
 | `mit_tau` | list of `motor_count` floats | zeros | Nm | Feed-forward torque |
-| `mit_kp` | list of `motor_count` floats | zeros | Nm/rad | Stiffness — has no effect, see the note below |
+| `mit_kp` | list of `motor_count` floats | zeros | Nm/rad | Stiffness |
 | `mit_kd` | list of `motor_count` floats | zeros | Nm/(rad/s) | Damping |
 
 Every array must have exactly `motor_count` entries (`3` on Trigger A3 H1, `8` on both
 Maver classes); a different length raises `ValueError`.
-
-> **Firmware limitation.** The controller forces `kp = 0` for chassis MIT commands, so only
-> torque and damping take effect. A position target therefore does **not hold** a wheel.
 
 `HexRobotTriggerA3Lr1` has no such method — that chassis takes wheel speeds instead.
 
