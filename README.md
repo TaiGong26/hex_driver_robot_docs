@@ -28,11 +28,13 @@
 
 | Model | Arm DOF | Grip | Special Features |
 |-------|---------|------|-----------------|
-| **Archer Y6** | 6 | Optional (GP80 / none) | MIT / joint position / Cartesian pose commands |
-| **Archer X7h1** | 7 | Optional (GP80 / none) | Same command API as Archer Y6; joint arrays have length 7; drives `RtArmArcherX7h1` (robot type 29) via `HexRobotArcherX7h1` |
-| **Firefly Y6** | 6 | Optional (GP80 / none) | MIT / joint position / Cartesian pose commands |
-| **Firefly Y6 H2_40** | 6 | Optional (GP80 / none) | Same interface as Firefly Y6; drives `RtArmFireflyY6_H2_40` (robot type 39) via `HexRobotFireflyY6H2_40` |
+| **Archer Y6** | 6 | Optional (`gp80` / `gr100` / `gp100` / `empty`) | MIT / joint position / Cartesian pose commands |
+| **Archer X7h1** | 7 | Optional (`gp80` / `gr100` / `gp100` / `empty`) | Same command API as Archer Y6; joint arrays have length 7; drives `RtArmArcherX7h1` (robot type 29) via `HexRobotArcherX7h1` |
+| **Firefly Y6** | 6 | Optional (`gp80` / `gr100` / `gp100` / `empty`) | MIT / joint position / Cartesian pose commands |
+| **Firefly Y6 H2_40** | 6 | Optional (`gp80` / `gr100` / `gp100` / `empty`) | Same interface as Firefly Y6; drives `RtArmFireflyY6_H2_40` (robot type 39) via `HexRobotFireflyY6H2_40` |
 | **Hello Y6** | 6 | Joystick grip | RGB LED strip control, joystick input |
+
+Grip type is selected with the `grip_type` parameter: `gp80` (default), `gr100`, `gp100`, or `empty` (no grip).
 
 Chassis models use the same lifecycle and state pattern:
 
@@ -125,6 +127,8 @@ hex_driver_robot/
   - `websockets` ≥ 12.0
   - `protobuf` ≥ 5.0
   - `kcp`
+- **Optional dependency** (for `example/archer_y6_perf_profile.py` CPU profiling):
+  - `psutil` ≥ 5.0 (`pip install "hex_driver_robot[perf]"`)
 
 ## Install from PyPI
 
