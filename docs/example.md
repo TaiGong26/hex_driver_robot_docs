@@ -33,8 +33,6 @@ All polling examples share the same lifecycle:
 
 ## Running an Example
 
-Activate the virtual environment (if you installed from source) and run the desired script:
-
 ```bash
 source .venv/bin/activate
 python example/archer_y6_example.py
