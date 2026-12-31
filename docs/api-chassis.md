@@ -143,8 +143,6 @@ Lifecycle methods, available on all of them:
 | `get_warning()` | State | ✅ | ✅ | ✅ | ✅ |
 | `get_status_summary()` | State | ✅ | ✅ | ✅ | ✅ |
 | `clear_odom_bias()` | System | ✅ | ✅ | ✅ | ✅ |
-| `reboot()` | System | ✅ | ✅ | ✅ | ✅ |
-| `enter_standby()` | System | ✅ | ✅ | ✅ | ✅ |
 | `try_exit_overtake()` | System | ✅ | ✅ | ✅ | ✅ |
 | `start()` / `stop()` / `is_working()` | Lifecycle | ✅ | ✅ | ✅ | ✅ |
 
@@ -251,8 +249,6 @@ if robot.get_vehicle_position() is not None:
 
 These methods send a one-shot request immediately; they are not latched and not repeated.
 
-- `reboot(mode="app")` — request a system reboot.
-- `enter_standby()` — release the session and return the robot to Standby mode.
 - `try_exit_overtake()` — attempt to clear a recoverable overtaken emergency stop.
 
 ## 7. State methods
